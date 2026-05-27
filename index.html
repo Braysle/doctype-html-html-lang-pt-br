@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hospitais de Belo Horizonte</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f5f5f5; }
+  #header {
+    background: #0a4d68;
+    color: white;
+    padding: 12px 14px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+    position: relative;
+    z-index: 1000;
+  }
+  #header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  #header p { margin: 3px 0 0; font-size: 12px; opacity: 0.9; }
+  .tabs { display: flex; background: #083a4f; }
+  .tab { flex: 1; padding: 10px; text-align: center; color: white; cursor: pointer; font-size: 13px; border: none; background: transparent; font-weight: 500; }
+  .tab.active { background: #0a4d68; border-bottom: 3px solid #4dd0e1; }
+  #map { height: calc(100vh - 160px); width: 100%; background: #e8e8e8; display: block; }
+  #lista { height: calc(100vh - 160px); overflow-y: auto; padding: 10px; display: none; background: white; }
+  .lista-item { padding: 12px; margin-bottom: 8px; background: #f9f9f9; border-left: 4px solid #ccc; border-radius: 4px; }
+  .lista-item h3 { margin: 0 0 4px; font-size: 14px; color: #0a4d68; }
+  .lista-item .cat { font-size: 11px; color: #666; font-style: italic; margin-bottom: 6px; }
+  .lista-item .info { font-size: 12px; line-height: 1.5; color: #333; }
+  .lista-item .info a { color: #0a4d68; text-decoration: none; }
+  .btn-map { display: inline-block; margin-top: 6px; padding: 5px 10px; background: #0a4d68; color: white !important; border-radius: 4px; font-size: 11px; text-decoration: none; }
+  #legend { background: white; padding: 8px 10px; font-size: 10.5px; border-top: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .legend-item { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; border: 1.5px solid white; box-shadow: 0 0 0 1px #555; }
+  .popup-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; color: #0a4d68; }
+  .popup-cat { font-size: 11px; color: #666; font-style: italic; margin-bottom: 6px; }
+  .popup-info { font-size: 12px; line-height: 1.4; }
+  .popup-info a { color: #0a4d68; text-decoration: none; }
+  .popup-link { display: inline-block; margin-top: 6px; padding: 4px 8px; background: #0a4d68; color: white !important; border-radius: 4px; font-size: 11px; }
+  #loading { padding: 30px; text-align: center; color: #666; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>🏥 Hospitais de Belo Horizonte</h1>
+  <p>46 unidades — toque em um item para detalhes</p>
+</div>
+
+<div class="tabs">
+  <button class="tab active" id="tab-mapa" onclick="mostrar('mapa')">🗺️ Mapa</button>
+  <button class="tab" id="tab-lista" onclick="mostrar('lista')">📋 Lista</button>
+</div>
+
+<div id="map"></div>
+<div id="lista"></div>
+
+<div id="legend">
+  <div class="legend-item"><span class="dot" style="background:#d32f2f"></span>Público/SUS</div>
+  <div class="legend-item"><span class="dot" style="background:#1976d2"></span>Particular</div>
+  <div class="legend-item"><span class="dot" style="background:#f57c00"></span>Materno-infantil</div>
+  <div class="legend-item"><span class="dot" style="background:#7b1fa2"></span>Especializado</div>
+  <div class="legend-item"><span class="dot" style="background:#388e3c"></span>Psiquiátrico</div>
+  <div class="legend-item"><span class="dot" style="background:#5d4037"></span>UPA/PA</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const hospitais = [
+  {nome:"Hospital João XXIII", lat:-19.9260427, lng:-43.9309807, cat:"Público/SUS", cor:"#d32f2f", end:"Av. Prof. Alfredo Balena, 400 - Centro", tel:"(31) 3239-9300", obs:"Referência em trauma e animais peçonhentos"},
+  {nome:"Hospital das Clínicas UFMG", lat:-19.9243807, lng:-43.9281445, cat:"Público/SUS", cor:"#d32f2f", end:"Av. Prof. Alfredo Balena, 110 - Santa Efigênia", tel:"(31) 3307-9300", obs:"Hospital universitário - alta complexidade"},
+  {nome:"Hospital Municipal Odilon Behrens", lat:-19.9041612, lng:-43.9468635, cat:"Público/SUS", cor:"#d32f2f", end:"R. Formiga, 50 - São Cristóvão", tel:"(31) 3277-6199", obs:"Hospital municipal"},
+  {nome:"Hospital Risoleta Tolentino Neves", lat:-19.8177528, lng:-43.9483901, cat:"Público/SUS", cor:"#d32f2f", end:"R. das Gabirobas, 1 - Vila Cloris", tel:"(31) 3459-3200", obs:"Norte / Venda Nova"},
+  {nome:"Hospital Metropolitano Dr. Célio de Castro", lat:-19.9856767, lng:-44.0063482, cat:"Público/SUS", cor:"#d32f2f", end:"R. Dona Luiza, 311 - Milionários", tel:"(31) 3472-4000", obs:"Barreiro"},
+  {nome:"Hospital Eduardo de Menezes", lat:-19.9871012, lng:-43.9868364, cat:"Público/SUS", cor:"#d32f2f", end:"R. Dr. Cristiano Rezende, 2213 - Bonsucesso", tel:"(31) 3328-5000", obs:"FHEMIG - infectologia"},
+  {nome:"Santa Casa BH", lat:-19.9251224, lng:-43.9256348, cat:"Público/SUS", cor:"#d32f2f", end:"Av. Francisco Sales, 1111 - Santa Efigênia", tel:"(31) 3169-3600", obs:"Filantrópico"},
+  {nome:"Hospital São Francisco de Assis", lat:-19.9027363, lng:-43.9336316, cat:"Público/SUS", cor:"#d32f2f", end:"R. Itamaracá, 535 - Concórdia", tel:"(31) 2126-1500", obs:"Filantrópico"},
+  {nome:"Hospital Felício Rocho", lat:-19.9230828, lng:-43.9570999, cat:"Público/SUS", cor:"#d32f2f", end:"Av. do Contorno, 9530 - Barro Preto", tel:"(31) 3514-7000", obs:"Filantrópico"},
+  {nome:"Hospital Evangélico de BH", lat:-19.9385579, lng:-43.9126058, cat:"Público/SUS", cor:"#d32f2f", end:"R. Dr. Alípio Goulart, 25 - Serra", tel:"(31) 2138-8300", obs:"Filantrópico"},
+  {nome:"Hospital da Baleia", lat:-19.9252332, lng:-43.8966305, cat:"Público/SUS", cor:"#d32f2f", end:"R. Juramento, 1464 - Saudade", tel:"(31) 3489-1500", obs:"Filantrópico"},
+  {nome:"Hospital Mater Dei Santo Agostinho", lat:-19.9277157, lng:-43.9503034, cat:"Particular", cor:"#1976d2", end:"R. Gonçalves Dias, 2700 - Santo Agostinho", tel:"(31) 3339-9000", obs:"24h"},
+  {nome:"Hospital Mater Dei Contorno", lat:-19.9267193, lng:-43.9576828, cat:"Particular", cor:"#1976d2", end:"Av. do Contorno, 9000 - Barro Preto", tel:"(31) 3339-9000", obs:"24h"},
+  {nome:"Hospital Vera Cruz", lat:-19.9238962, lng:-43.9527714, cat:"Particular", cor:"#1976d2", end:"Av. Barbacena, 653 - Barro Preto", tel:"4002-3633", obs:"Hapvida"},
+  {nome:"Hospital Socor", lat:-19.918001, lng:-43.9517202, cat:"Particular", cor:"#1976d2", end:"Av. do Contorno, 10500 - Barro Preto", tel:"(31) 3330-3000", obs:""},
+  {nome:"Unimed Hospital Contorno", lat:-19.9219827, lng:-43.9197472, cat:"Particular", cor:"#1976d2", end:"Av. do Contorno, 3097 - Santa Efigênia", tel:"(31) 4020-4020", obs:"Unimed BH"},
+  {nome:"Hospital Madre Teresa", lat:-19.94376, lng:-43.9576844, cat:"Particular", cor:"#1976d2", end:"Av. Raja Gabáglia, 1002 - Gutierrez", tel:"(31) 3339-8000", obs:""},
+  {nome:"Hospital São Rafael", lat:-19.94658, lng:-43.9597886, cat:"Particular", cor:"#1976d2", end:"Av. Raja Gabáglia, 1380 - Cidade Jardim", tel:"(31) 2517-0900", obs:""},
+  {nome:"Hospital Lifecenter", lat:-19.9351596, lng:-43.9245031, cat:"Particular", cor:"#1976d2", end:"Av. do Contorno, 4747 - Serra", tel:"(31) 3280-4000", obs:"Hapvida NotreDame"},
+  {nome:"Hospital Belo Horizonte", lat:-19.8965957, lng:-43.9473615, cat:"Particular", cor:"#1976d2", end:"Av. Pres. Antônio Carlos, 1694 - Cachoeirinha", tel:"(31) 3449-7000", obs:""},
+  {nome:"Hospital Semper", lat:-19.9259532, lng:-43.9319453, cat:"Particular", cor:"#1976d2", end:"Alameda Ezequiel Dias, 389 - Centro", tel:"(31) 3248-3000", obs:""},
+  {nome:"Hospital San Lucas", lat:-19.925664, lng:-43.9262174, cat:"Particular", cor:"#1976d2", end:"Av. Francisco Sales, 1186 - Santa Efigênia", tel:"(31) 3238-8500", obs:""},
+  {nome:"Hospital MedSênior Pampulha", lat:-19.851021, lng:-43.9630025, cat:"Particular", cor:"#1976d2", end:"Av. Pres. Antônio Carlos, 8000 - São Luiz", tel:"4007-2001", obs:""},
+  {nome:"Hospital Nossa Senhora Aparecida", lat:-19.8664867, lng:-43.9254735, cat:"Particular", cor:"#1976d2", end:"R. Joaquim Gouveia, 560 - São Paulo", tel:"(31) 3246-9512", obs:""},
+  {nome:"Hospital São Francisco - Santa Lúcia", lat:-19.9592571, lng:-43.945977, cat:"Particular", cor:"#1976d2", end:"Rua Crúcis, 50 - Santa Lúcia", tel:"(31) 3298-2300", obs:""},
+  {nome:"Maternidade Odete Valadares", lat:-19.9254334, lng:-43.9579426, cat:"Materno-infantil", cor:"#f57c00", end:"Av. do Contorno, 9494 - Prado", tel:"(31) 3298-6000", obs:"Maternidade pública FHEMIG"},
+  {nome:"Hospital Maternidade Sofia Feldman", lat:-19.8362726, lng:-43.9150209, cat:"Materno-infantil", cor:"#f57c00", end:"R. Antônio Bandeira, 1060 - Tupi", tel:"(31) 3408-2200", obs:"Maternidade pública"},
+  {nome:"Hospital Sofia Feldman - Carlos Prates", lat:-19.9120416, lng:-43.9609697, cat:"Materno-infantil", cor:"#f57c00", end:"R. Padre Eustáquio, 807 - Carlos Prates", tel:"(31) 2532-1950", obs:"Saúde da mulher"},
+  {nome:"Hospital Infantil João Paulo II", lat:-19.9250188, lng:-43.931762, cat:"Materno-infantil", cor:"#f57c00", end:"Alameda Ezequiel Dias, 345 - Centro", tel:"(31) 3239-9000", obs:"Infantil FHEMIG"},
+  {nome:"Hospital Infantil Padre Anchieta", lat:-19.879068, lng:-43.9579296, cat:"Materno-infantil", cor:"#f57c00", end:"R. Maj. Delfino de Paula, 2356 - São Francisco", tel:"(31) 3448-7500", obs:""},
+  {nome:"Hospital Infantil São Camilo Unimed", lat:-19.9119935, lng:-43.9228988, cat:"Materno-infantil", cor:"#f57c00", end:"Av. Silviano Brandão, 1600 - Horto", tel:"4020-4020", obs:""},
+  {nome:"Hospital Orizonti", lat:-19.9587913, lng:-43.9127797, cat:"Especializado - Oncologia", cor:"#7b1fa2", end:"Av. José do Patrocínio Pontes, 1355 - Mangabeiras", tel:"(31) 3299-1300", obs:"Oncologia e radioterapia"},
+  {nome:"IOBH - Instituto de Oftalmologia", lat:-19.9275362, lng:-43.9266693, cat:"Especializado - Oftalmo", cor:"#7b1fa2", end:"R. Padre Rolim, 541 - Santa Efigênia", tel:"(31) 3218-3000", obs:""},
+  {nome:"Oculare - Hosp. Oftalmologia", lat:-19.9275598, lng:-43.92414, cat:"Especializado - Oftalmo", cor:"#7b1fa2", end:"R. Maranhão, 653 - Santa Efigênia", tel:"(31) 2120-0002", obs:""},
+  {nome:"Centro Oftalmológico de MG", lat:-19.9290003, lng:-43.9451941, cat:"Especializado - Oftalmo", cor:"#7b1fa2", end:"R. Santa Catarina, 941 - Lourdes", tel:"(31) 3232-4100", obs:"24h"},
+  {nome:"IOT BH - Ortopedia e Traumatologia", lat:-19.929517, lng:-43.937911, cat:"Especializado - Ortopedia", cor:"#7b1fa2", end:"R. Bernardo Guimarães, 1444 - Funcionários", tel:"(31) 3213-8166", obs:""},
+  {nome:"Hospital Ortopédico BH", lat:-19.948957, lng:-43.9171246, cat:"Especializado - Ortopedia", cor:"#7b1fa2", end:"R. Prof. Otávio C. de Magalhães, 111 - Mangabeiras", tel:"(31) 3289-1212", obs:""},
+  {nome:"Clínica de Transição Paulo de Tarso", lat:-19.8705425, lng:-43.9520672, cat:"Especializado - Reabilitação", cor:"#7b1fa2", end:"R. Estoril, 207 - São Francisco", tel:"(31) 3448-5300", obs:""},
+  {nome:"Instituto Raul Soares", lat:-19.9223927, lng:-43.919221, cat:"Psiquiátrico", cor:"#388e3c", end:"Av. do Contorno, 3017 - Santa Efigênia", tel:"(31) 3239-9900", obs:"FHEMIG"},
+  {nome:"Hospital Espírita André Luiz", lat:-19.9501087, lng:-43.9800097, cat:"Psiquiátrico", cor:"#388e3c", end:"R. Úrsula Paulino, 7 - Salgado Filho", tel:"(31) 3115-2600", obs:""},
+  {nome:"CEPAI - Psiquiátrico Infantojuvenil", lat:-19.9258264, lng:-43.9213425, cat:"Psiquiátrico", cor:"#388e3c", end:"R. Padre Marinho, 150 - Santa Efigênia", tel:"(31) 3235-3000", obs:"Público"},
+  {nome:"ViV Belo Horizonte - Barreiro", lat:-19.9743361, lng:-44.0171549, cat:"Psiquiátrico", cor:"#388e3c", end:"R. Joaquim de Figueiredo, 140 - Barreiro", tel:"0800 323 5088", obs:"Dependência química"},
+  {nome:"UPA Leste", lat:-19.9056924, lng:-43.8966477, cat:"UPA/PA", cor:"#5d4037", end:"Av. dos Andradas, 7450 - Vera Cruz", tel:"(31) 3277-9030", obs:""},
+  {nome:"UPA Venda Nova", lat:-19.8201638, lng:-43.9532593, cat:"UPA/PA", cor:"#5d4037", end:"R. Padre Pedro Pinto, 175 - Venda Nova", tel:"(31) 3277-8909", obs:""},
+  {nome:"UPA Barreiro", lat:-19.9793418, lng:-44.0291759, cat:"UPA/PA", cor:"#5d4037", end:"R. Cabo Valério Santos, 285 - Átila de Paiva", tel:"(31) 3277-5842", obs:""},
+  {nome:"PA Unimed-BH Pedro I", lat:-19.8231544, lng:-43.9537481, cat:"UPA/PA", cor:"#5d4037", end:"Av. Dom Pedro I, 2840 - Planalto", tel:"(31) 4020-4020", obs:"Unimed"}
+];
+
+// Trocar entre Mapa e Lista
+function mostrar(tipo) {
+  const mapa = document.getElementById('map');
+  const lista = document.getElementById('lista');
+  const tabMapa = document.getElementById('tab-mapa');
+  const tabLista = document.getElementById('tab-lista');
+  if (tipo === 'mapa') {
+    mapa.style.display = 'block';
+    lista.style.display = 'none';
+    tabMapa.classList.add('active');
+    tabLista.classList.remove('active');
+    if (window.map) setTimeout(() => window.map.invalidateSize(), 100);
+  } else {
+    mapa.style.display = 'none';
+    lista.style.display = 'block';
+    tabMapa.classList.remove('active');
+    tabLista.classList.add('active');
+  }
+}
+
+// Renderizar lista (sempre, independente do mapa carregar)
+function renderLista() {
+  const ordem = ['Público/SUS', 'Particular', 'Materno-infantil', 'Especializado - Oncologia', 'Especializado - Oftalmo', 'Especializado - Ortopedia', 'Especializado - Reabilitação', 'Psiquiátrico', 'UPA/PA'];
+  const grupos = {};
+  hospitais.forEach(h => {
+    if (!grupos[h.cat]) grupos[h.cat] = [];
+    grupos[h.cat].push(h);
+  });
+  const ordenadas = ordem.filter(c => grupos[c]).concat(Object.keys(grupos).filter(c => !ordem.includes(c)));
+  let html = '';
+  ordenadas.forEach(cat => {
+    html += `<h2 style="font-size:14px;color:#0a4d68;margin:14px 4px 8px;border-bottom:2px solid ${grupos[cat][0].cor};padding-bottom:4px;">${cat}</h2>`;
+    grupos[cat].forEach(h => {
+      const telLink = h.tel ? `<br>📞 <a href="tel:${h.tel.replace(/\D/g,'')}">${h.tel}</a>` : '';
+      const obs = h.obs ? `<br><em style="color:#666">${h.obs}</em>` : '';
+      const mapsLink = `https://www.google.com/maps/search/?api=1&query=${h.lat},${h.lng}`;
+      html += `
+        <div class="lista-item" style="border-left-color:${h.cor}">
+          <h3>${h.nome}</h3>
+          <div class="info">📍 ${h.end}${telLink}${obs}
+          <br><a href="${mapsLink}" target="_blank" class="btn-map">Abrir no Google Maps</a></div>
+        </div>`;
+    });
+  });
+  document.getElementById('lista').innerHTML = html;
+}
+
+renderLista();
+
+// Tentar carregar o mapa
+function tentarMapa() {
+  if (typeof L === 'undefined') {
+    document.getElementById('map').innerHTML = '<div id="loading">⚠️ Não foi possível carregar o mapa (sem internet?). Use a aba <b>📋 Lista</b> acima.</div>';
+    return;
+  }
+  try {
+    window.map = L.map('map').setView([-19.92, -43.94], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap',
+      maxZoom: 19
+    }).addTo(window.map);
+
+    hospitais.forEach(h => {
+      const icon = L.divIcon({
+        className: 'custom-marker',
+        html: `<div style="background:${h.cor};width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px #333;"></div>`,
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
+      });
+      const marker = L.marker([h.lat, h.lng], {icon: icon}).addTo(window.map);
+      const obsHtml = h.obs ? `<br><em style="color:#666;font-size:11px">${h.obs}</em>` : '';
+      const telHtml = h.tel ? `<br>📞 <a href="tel:${h.tel.replace(/\D/g,'')}">${h.tel}</a>` : '';
+      const mapsLink = `https://www.google.com/maps/search/?api=1&query=${h.lat},${h.lng}`;
+      marker.bindPopup(`
+        <div class="popup-title">${h.nome}</div>
+        <div class="popup-cat">${h.cat}</div>
+        <div class="popup-info">📍 ${h.end}${telHtml}${obsHtml}
+        <br><a href="${mapsLink}" target="_blank" class="popup-link">Abrir no Google Maps</a></div>
+      `, {maxWidth: 280});
+    });
+    const bounds = L.latLngBounds(hospitais.map(h => [h.lat, h.lng]));
+    window.map.fitBounds(bounds, {padding: [30, 30]});
+  } catch (e) {
+    document.getElementById('map').innerHTML = '<div id="loading">⚠️ Erro ao carregar mapa. Use a aba <b>📋 Lista</b> acima.<br><small>' + e.message + '</small></div>';
+  }
+}
+
+// Esperar Leaflet carregar
+if (document.readyState === 'complete') {
+  tentarMapa();
+} else {
+  window.addEventListener('load', tentarMapa);
+}
+</script>
+
+</body>
+</html>
